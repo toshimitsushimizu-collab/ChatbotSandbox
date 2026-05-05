@@ -1,0 +1,37 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+model Thread {
+  id        String    @id @default(auto()) @map("_id") @db.ObjectId
+  title     String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  messages  Message[]
+}
+
+model Message {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  threadId    String   @db.ObjectId
+  thread      Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  role        String
+  content     String
+  attachments Json?
+  createdAt   DateTime @default(now())
+}
+
+model Document {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  source    String
+  title     String
+  url       String?
+  content   String
+  embedding Float[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

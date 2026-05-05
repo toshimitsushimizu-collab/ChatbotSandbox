@@ -1,0 +1,98 @@
+substitutions:
+  _REGION: asia-northeast1
+  _REPO: ai-chatbot
+  # 初回デプロイ後に server の Cloud Run URL を設定する
+  _SERVER_URL: https://ai-chatbot-server-u55qbdr5wq-an.a.run.app
+
+steps:
+  # ── server イメージのビルド ──────────────────────────────
+  - name: gcr.io/cloud-builders/docker
+    id: build-server
+    args:
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/server:$SHORT_SHA
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/server:latest
+      - -f
+      - apps/server/Dockerfile
+      - .
+    waitFor: ['-']
+
+  # ── web イメージのビルド ─────────────────────────────────
+  - name: gcr.io/cloud-builders/docker
+    id: build-web
+    args:
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/web:$SHORT_SHA
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/web:latest
+      - --build-arg
+      - API_URL=${_SERVER_URL}
+      - -f
+      - apps/web/Dockerfile
+      - .
+    waitFor: ['-']
+
+  # ── push ────────────────────────────────────────────────
+  - name: gcr.io/cloud-builders/docker
+    id: push-server
+    args:
+      - push
+      - --all-tags
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/server
+    waitFor: [build-server]
+
+  - name: gcr.io/cloud-builders/docker
+    id: push-web
+    args:
+      - push
+      - --all-tags
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/web
+    waitFor: [build-web]
+
+  # ── server を Cloud Run にデプロイ ─────────────────────
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    id: deploy-server
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ai-chatbot-server
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/server:$SHORT_SHA
+      - --region=${_REGION}
+      - --platform=managed
+      - --allow-unauthenticated
+      - --port=8080
+      - --min-instances=0
+      - --max-instances=5
+      - --memory=512Mi
+      - --set-secrets=ANTHROPIC_API_KEY=ANTHROPIC_API_KEY:latest,DATABASE_URL=DATABASE_URL:latest
+    waitFor: [push-server]
+
+  # ── web を Cloud Run にデプロイ ────────────────────────
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    id: deploy-web
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ai-chatbot-web
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/web:$SHORT_SHA
+      - --region=${_REGION}
+      - --platform=managed
+      - --allow-unauthenticated
+      - --port=8080
+      - --min-instances=0
+      - --max-instances=3
+      - --memory=512Mi
+      - --set-env-vars=API_URL=${_SERVER_URL}
+    waitFor: [push-web]
+
+images:
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/server:$SHORT_SHA
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/web:$SHORT_SHA
+
+options:
+  logging: CLOUD_LOGGING_ONLY
